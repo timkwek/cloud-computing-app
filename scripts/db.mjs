@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { DynamoDBClient, ListTablesCommand } from "@aws-sdk/client-dynamodb";
+import { ListTablesCommand } from "@aws-sdk/client-dynamodb";
+import { localDatabase } from "./lib/local-database.mjs";
 
 const macDocker = "/Applications/Docker.app/Contents/Resources/bin/docker";
 const macCompose = "/Applications/Docker.app/Contents/Resources/cli-plugins/docker-compose";
@@ -17,17 +18,12 @@ function compose(args) {
 }
 
 async function waitForDatabase() {
-  const client = new DynamoDBClient({
-    region: "us-east-1",
-    endpoint: "http://127.0.0.1:8001",
-    credentials: { accessKeyId: "local", secretAccessKey: "local" },
-    maxAttempts: 1
-  });
+  const { client, config } = localDatabase();
   try {
     for (let attempt = 0; attempt < 30; attempt++) {
       try {
         await client.send(new ListTablesCommand({ Limit: 1 }), { abortSignal: AbortSignal.timeout(1000) });
-        console.log("DynamoDB Local is ready on 127.0.0.1:8001.");
+        console.log(`DynamoDB Local is ready at ${config.dynamoEndpoint}.`);
         return;
       } catch {
         await new Promise((resolve) => setTimeout(resolve, 1000));
