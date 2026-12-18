@@ -1,4 +1,5 @@
 import "server-only";
+import { randomBytes } from "node:crypto";
 import { getIronSession, type SessionOptions } from "iron-session";
 import { cookies } from "next/headers";
 import { usernameSchema } from "../lib/schemas/user";
@@ -9,6 +10,7 @@ const sessionLifetime = 8 * 60 * 60;
 type SessionData = {
   username?: string;
   expiresAt?: number;
+  csrfToken?: string;
 };
 
 export async function getSession() {
@@ -37,7 +39,9 @@ export async function createSession(username: string) {
   const session = await getSession();
   session.username = usernameSchema.parse(username);
   session.expiresAt = Date.now() + sessionLifetime * 1000;
+  session.csrfToken = randomBytes(32).toString("hex");
   await session.save();
+  return session.csrfToken;
 }
 
 export async function destroySession() {
