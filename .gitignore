@@ -1,0 +1,31 @@
+# Dependencies and generated output
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+*.log
+
+# Private configuration
+.env*
+!.env.example
+.aws/
+*.pem
+*.key
+
+# Local database and uploads
+/data/
+/uploads/
+
+# Personal planning and assistant configuration
+/SETUP_PLAN.md
+/PROJECT_REFERENCE.md
+/docs/DEVLOG.md
+/.agents/
+/.codex/
+
+# Editor and operating system files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
