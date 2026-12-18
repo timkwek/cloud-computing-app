@@ -23,6 +23,7 @@ coverage/
 /docs/DEVLOG.md
 /.agents/
 /.codex/
+/AGENTS.md
 
 # Editor and operating system files
 .vscode/
