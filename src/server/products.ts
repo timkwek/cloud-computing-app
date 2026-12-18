@@ -1,8 +1,38 @@
 import "server-only";
-import { ScanCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
-import { productSchema, type Product } from "../lib/schemas/product";
+import { PutCommand, ScanCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
+import { productSchema, type CreateProduct, type Product } from "../lib/schemas/product";
+import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
+
+export async function createProduct(input: CreateProduct): Promise<Product> {
+  const now = new Date().toISOString();
+  const product = productSchema.parse({
+    ...input,
+    quantity: 0,
+    active: true,
+    version: 1,
+    createdAt: now,
+    updatedAt: now
+  });
+  const client = createDynamoDBClient();
+
+  try {
+    await client.send(new PutCommand({
+      TableName: loadConfig().productsTable,
+      Item: product,
+      ConditionExpression: "attribute_not_exists(sku)"
+    }));
+    return product;
+  } catch (error) {
+    if (error instanceof Error && error.name === "ConditionalCheckFailedException") {
+      throw new ApiError(409, "SKU_EXISTS", "A product with this SKU already exists.");
+    }
+    throw error;
+  } finally {
+    client.destroy();
+  }
+}
 
 export async function listActiveProducts(): Promise<Product[]> {
   const client = createDynamoDBClient();
