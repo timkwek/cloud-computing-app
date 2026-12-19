@@ -1,9 +1,16 @@
-export default function Inventory() {
+import { redirect } from "next/navigation";
+import { Workspace } from "@/components/workspace";
+import { getCurrentUser } from "@/server/auth";
+
+export default async function Inventory() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+  if (user.role === "admin") redirect("/admin");
+
   return (
-    <main className="mx-auto max-w-6xl px-6 py-12 md:px-12">
-      <p className="text-sm text-stone-500">CLOUT / Inventory</p>
-      <h1 className="mt-8 text-4xl font-semibold tracking-tight">Inventory</h1>
-      <p className="mt-4 text-stone-600">Product records will appear here after the database and account setup.</p>
-    </main>
+    <Workspace user={user}>
+      <h1 className="text-3xl font-semibold tracking-tight">Inventory</h1>
+      <p className="mt-3 text-sm text-stone-600">Product variants and stock balances.</p>
+    </Workspace>
   );
 }
