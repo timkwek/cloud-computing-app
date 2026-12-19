@@ -1,0 +1,142 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { ChevronDown, Plus, RefreshCw, Shirt } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { ProductForm } from "@/components/product-form";
+import type { Product } from "@/lib/schemas/product";
+
+function stockStatus(product: Product) {
+  if (product.quantity === 0) return "Out of stock";
+  return product.quantity <= product.lowStockThreshold ? "Low stock" : "In stock";
+}
+
+async function fetchProducts(): Promise<Product[]> {
+  const response = await fetch("/api/products", { cache: "no-store" });
+  if (response.status === 401 || response.status === 403) {
+    window.location.replace("/");
+    return [];
+  }
+  if (!response.ok) throw new Error("Unable to load inventory. Please try again.");
+  return (await response.json()).products;
+}
+
+export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [created, setCreated] = useState<Product | null>(null);
+
+  async function loadProducts() {
+    setLoading(true);
+    setError("");
+    try {
+      setProducts(await fetchProducts());
+    } catch {
+      setError("Unable to load inventory. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    fetchProducts()
+      .then(products => { if (active) setProducts(products); })
+      .catch(() => { if (active) setError("Unable to load inventory. Please try again."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const groups = new Map<string, Product[]>();
+  for (const product of products) {
+    const variants = groups.get(product.productCode) ?? [];
+    variants.push(product);
+    groups.set(product.productCode, variants);
+  }
+
+  function productCreated(product: Product) {
+    setCreated(product);
+    setShowForm(false);
+    void loadProducts();
+  }
+
+  return (
+    <section aria-busy={loading}>
+      <div className="flex flex-wrap items-start justify-between gap-5">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Inventory</h1>
+          <p className="mt-3 text-sm text-stone-600">Product variants and stock balances.</p>
+        </div>
+        <div className="flex gap-3">
+          <Button variant="outline" onClick={loadProducts} disabled={loading} aria-label="Refresh inventory">
+            <RefreshCw size={16} aria-hidden="true" />
+          </Button>
+          {canCreate && <Button disabled={showForm} onClick={() => { setShowForm(true); setCreated(null); }} aria-expanded={showForm}>
+            <Plus size={16} aria-hidden="true" />New product
+          </Button>}
+        </div>
+      </div>
+      {showForm && <ProductForm onCreated={productCreated} onCancel={() => setShowForm(false)} />}
+      {created && <p role="status" className="mt-6 text-sm text-green-800">Created {created.sku} with zero stock.</p>}
+      {loading && <p role="status" className="mt-10 text-sm text-stone-600">Loading inventory…</p>}
+      {error && <div className="mt-8 rounded-lg border border-red-200 bg-red-50 p-5">
+        <p role="alert" className="text-sm text-red-700">{error}</p>
+        <Button variant="outline" onClick={loadProducts} className="mt-3">Try again</Button>
+      </div>}
+      {!loading && !error && products.length === 0 && <div className="mt-10 rounded-xl border border-dashed border-stone-300 p-10 text-center">
+        <h2 className="font-medium">No active products</h2>
+        <p className="mt-2 text-sm text-stone-600">{canCreate ? "Add a product variant to start the catalogue." : "Products will appear here when a stock manager adds them."}</p>
+      </div>}
+      {!loading && !error && products.length > 0 && <div className="mt-8">
+        <p className="mb-4 text-xs text-stone-500">{products.length} {products.length === 1 ? "variant" : "variants"} across {groups.size} {groups.size === 1 ? "design" : "designs"}</p>
+        <div className="space-y-3">
+          {[...groups].map(([code, variants], index) => {
+            const first = variants[0];
+            const units = variants.reduce((total, product) => total + product.quantity, 0);
+            return (
+              <details key={code} open={created?.productCode === code || index === 0} className="group rounded-xl border border-stone-300 bg-white/60">
+                <summary className="flex cursor-pointer list-none items-center gap-4 rounded-xl p-4 outline-offset-4 focus-visible:outline-2 md:p-5">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-500"><Shirt size={22} strokeWidth={1.5} aria-hidden="true" /></span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate text-sm font-semibold">{first.name}</h2>
+                    <p className="mt-1 truncate text-xs text-stone-500"><span className="font-mono">{code}</span> · {variants.length} {variants.length === 1 ? "variant" : "variants"}</p>
+                  </div>
+                  <span className="shrink-0 text-sm tabular-nums">{units} units</span>
+                  <ChevronDown size={16} className="shrink-0 text-stone-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+                </summary>
+                <div className="hidden overflow-x-auto border-t border-stone-200 lg:block">
+                  <table className="w-full text-left text-sm">
+                    <caption className="sr-only">{first.name} variants</caption>
+                    <thead className="bg-stone-50 text-xs text-stone-500">
+                      <tr>{["SKU", "Colour", "Size", "Units", "Threshold", "Status"].map(label => <th key={label} scope="col" className="px-5 py-3 font-medium">{label}</th>)}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-stone-200">
+                      {variants.map(product => <tr key={product.sku}>
+                        <td className="break-all px-5 py-4 font-mono text-xs">{product.sku}</td>
+                        <td className="px-5 py-4">{product.colour}</td><td className="px-5 py-4">{product.size}</td>
+                        <td className="px-5 py-4 tabular-nums">{product.quantity}</td><td className="px-5 py-4 tabular-nums">{product.lowStockThreshold}</td>
+                        <td className="px-5 py-4 text-xs">{stockStatus(product)}</td>
+                      </tr>)}
+                    </tbody>
+                  </table>
+                </div>
+                <div className="divide-y divide-stone-200 border-t border-stone-200 lg:hidden">
+                  {variants.map(product => <div key={product.sku} className="p-4">
+                    <p className="break-all font-mono text-xs text-stone-600">{product.sku}</p>
+                    <div className="mt-3 flex items-center justify-between gap-3">
+                      <p className="text-sm">{product.colour} / {product.size}</p>
+                      <p className="text-sm tabular-nums">{product.quantity} units</p>
+                    </div>
+                    <p className="mt-2 text-xs text-stone-500">{stockStatus(product)} · Threshold {product.lowStockThreshold}</p>
+                  </div>)}
+                </div>
+              </details>
+            );
+          })}
+        </div>
+      </div>}
+    </section>
+  );
+}
