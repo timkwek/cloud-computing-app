@@ -1,9 +1,28 @@
 import "server-only";
-import { PutCommand, ScanCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
-import { productSchema, type CreateProduct, type Product } from "../lib/schemas/product";
+import { GetCommand, PutCommand, ScanCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
+import { productSchema, skuSchema, type CreateProduct, type Product } from "../lib/schemas/product";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
+
+export async function getProduct(sku: string): Promise<Product | null> {
+  const key = skuSchema.safeParse(sku);
+  if (!key.success) {
+    throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
+  }
+  const client = createDynamoDBClient();
+
+  try {
+    const result = await client.send(new GetCommand({
+      TableName: loadConfig().productsTable,
+      Key: { sku: key.data },
+      ConsistentRead: true
+    }));
+    return result.Item ? productSchema.parse(result.Item) : null;
+  } finally {
+    client.destroy();
+  }
+}
 
 export async function createProduct(input: CreateProduct): Promise<Product> {
   const now = new Date().toISOString();
