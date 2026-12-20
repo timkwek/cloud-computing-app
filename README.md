@@ -1,5 +1,35 @@
 # CLOUT Inventory
 
-CLOUT Inventory is a stock-taking application for a fictional clothing shop. Each size and colour combination has its own SKU so staff can compare the number of items on hand with the recorded balance for that variant.
+Inventory management for a fictional apparel retailer, built with Next.js, TypeScript and DynamoDB.
 
-The application uses Next.js and TypeScript. The local demo stores staff accounts and sample products in DynamoDB Local, which runs in Docker.
+## Features
+
+- Staff sign-in with viewer, stock manager and admin roles.
+- Inventory grouped by design, with a separate SKU and stock balance for each colour and size.
+- Manager-only product creation with SKU suggestions and validation.
+- Product details and private JPEG/PNG uploads through the API. Images are shared across sizes of the same design and colour, with a 2 MiB limit.
+
+## Run locally
+
+1. Install Node.js 24 and Docker Desktop. Start Docker Desktop.
+2. Open a terminal in the project folder and run `npm ci`.
+3. Copy `.env.example` to `.env.local`. Set `SESSION_SECRET` to a random string of at least 32 characters and choose values for `SEED_MANAGER_PASSWORD`, `SEED_VIEWER_PASSWORD` and `SEED_ADMIN_PASSWORD`. Keep the other local settings as supplied.
+4. Run these commands in order.
+
+   ```sh
+   npm run db:start
+   npm run db:init
+   npm run db:seed
+   npm run dev
+   ```
+
+5. Open [localhost:8000](http://localhost:8000).
+
+## Demo accounts
+
+- `manager1` and `manager2` use `SEED_MANAGER_PASSWORD`.
+- `viewer1` and `viewer2` use `SEED_VIEWER_PASSWORD`.
+- `admin` uses `SEED_ADMIN_PASSWORD`.
+- Seeding creates six zero-stock SKUs. Reruns preserve existing accounts and products.
+
+To stop, press Ctrl+C in the app terminal, then run `npm run db:stop`. Database records and local uploads are kept on your machine.
