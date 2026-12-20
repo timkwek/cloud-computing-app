@@ -1,15 +1,19 @@
 import "server-only";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
-import { createLocalImageStorage, type StoredImage } from "./image-storage";
+import { createLocalImageStorage, createS3ImageStorage, type ImageStorage, type StoredImage } from "./image-storage";
 import { getProduct, setProductImage } from "./products";
 import type { Product } from "../lib/schemas/product";
 
-export function productImageStorage() {
-  if (loadConfig().dataMode !== "local") {
-    throw new Error("S3 image storage is not configured.");
+let s3Storage: ImageStorage | undefined;
+
+export function productImageStorage(): ImageStorage {
+  const config = loadConfig();
+  if (config.dataMode === "local") return createLocalImageStorage();
+  if (!s3Storage) {
+    s3Storage = createS3ImageStorage(config.awsRegion, config.imageBucket ?? "");
   }
-  return createLocalImageStorage();
+  return s3Storage;
 }
 
 function logUnusedImage(image: StoredImage) {

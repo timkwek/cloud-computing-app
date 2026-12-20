@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileTypeFromBuffer } from "file-type";
+import { DeleteObjectCommand, GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
 export const maxImageBytes = 2 * 1024 * 1024;
 
@@ -77,6 +78,47 @@ export function createLocalImageStorage(directory = resolve("uploads")): ImageSt
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
+    }
+  };
+}
+
+export function createS3ImageStorage(region: string, bucket: string): ImageStorage {
+  bucket = bucket.trim();
+  if (!bucket) throw new Error("IMAGE_BUCKET is required in AWS mode.");
+  const client = new S3Client({ region });
+
+  return {
+    async save(data) {
+      const format = await validateImage(data);
+      const key = `${randomUUID()}.${format.extension}`;
+      const result = await client.send(new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: data,
+        ContentType: format.contentType,
+        IfNoneMatch: "*"
+      }));
+      return { key, versionId: result.VersionId ?? "null" };
+    },
+
+    async read(key) {
+      try {
+        const result = await client.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+        if (!result.Body) throw new Error("S3 returned an empty image body.");
+        const data = Buffer.from(await result.Body.transformToByteArray());
+        const format = await validateImage(data);
+        return { data, contentType: format.contentType };
+      } catch (error) {
+        if (error instanceof NoSuchKey) return null;
+        throw error;
+      }
+    },
+
+    async remove(image) {
+      if (!image.versionId) throw new Error("S3 cleanup requires the uploaded version ID.");
+      await client.send(new DeleteObjectCommand({
+        Bucket: bucket, Key: image.key, VersionId: image.versionId
+      }));
     }
   };
 }
