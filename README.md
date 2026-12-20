@@ -7,7 +7,7 @@ Inventory management for a fictional apparel retailer, built with Next.js, TypeS
 - Staff sign-in with viewer, stock manager and admin roles.
 - Inventory grouped by design, with a separate SKU and stock balance for each colour and size.
 - Manager-only product creation with SKU suggestions and validation.
-- Product details and private JPEG/PNG uploads through the API. Images are shared across sizes of the same design and colour, with a 2 MiB limit.
+- Product details with private photos and manager upload controls. JPEG/PNG images up to 2 MiB are shared across sizes of the same design and colour.
 
 ## Run locally
 

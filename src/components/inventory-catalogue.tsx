@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { ChevronDown, Plus, RefreshCw, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProductForm } from "@/components/product-form";
@@ -114,7 +115,9 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
                     </thead>
                     <tbody className="divide-y divide-stone-200">
                       {variants.map(product => <tr key={product.sku}>
-                        <td className="break-all px-5 py-4 font-mono text-xs">{product.sku}</td>
+                        <td className="break-all px-5 py-4 font-mono text-xs">
+                          <Link href={`/inventory/${encodeURIComponent(product.sku)}`} className="underline decoration-stone-300 underline-offset-4 hover:decoration-stone-800">{product.sku}</Link>
+                        </td>
                         <td className="px-5 py-4">{product.colour}</td><td className="px-5 py-4">{product.size}</td>
                         <td className="px-5 py-4 tabular-nums">{product.quantity}</td><td className="px-5 py-4 tabular-nums">{product.lowStockThreshold}</td>
                         <td className="px-5 py-4 text-xs">{stockStatus(product)}</td>
@@ -124,7 +127,7 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
                 </div>
                 <div className="divide-y divide-stone-200 border-t border-stone-200 lg:hidden">
                   {variants.map(product => <div key={product.sku} className="p-4">
-                    <p className="break-all font-mono text-xs text-stone-600">{product.sku}</p>
+                    <Link href={`/inventory/${encodeURIComponent(product.sku)}`} className="break-all font-mono text-xs underline decoration-stone-300 underline-offset-4">{product.sku}</Link>
                     <div className="mt-3 flex items-center justify-between gap-3">
                       <p className="text-sm">{product.colour} / {product.size}</p>
                       <p className="text-sm tabular-nums">{product.quantity} units</p>
