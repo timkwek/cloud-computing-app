@@ -19,6 +19,22 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
   const client = createDynamoDBClient();
 
   try {
+    const existing = await client.send(new GetCommand({
+      TableName: config.movementsTable,
+      Key: { sku: key.data, operationId: request.data.operationId },
+      ConsistentRead: true
+    }));
+    if (existing.Item) {
+      const movement = movementSchema.parse(existing.Item);
+      const details = request.data;
+      if (movement.actor !== username || movement.type !== details.type
+          || movement.quantity !== details.quantity || movement.expectedVersion !== details.expectedVersion
+          || movement.reason !== details.reason || movement.notes !== details.notes) {
+        throw new ApiError(409, "OPERATION_MISMATCH", "This operation ID was used for a different request.");
+      }
+      return movement;
+    }
+
     const result = await client.send(new GetCommand({
       TableName: config.productsTable,
       Key: { sku: key.data },
