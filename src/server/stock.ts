@@ -1,0 +1,93 @@
+import "server-only";
+import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { movementSchema, stockAdjustmentSchema, type Movement, type StockAdjustmentInput } from "../lib/schemas/movement";
+import { productSchema, skuSchema } from "../lib/schemas/product";
+import { usernameSchema } from "../lib/schemas/user";
+import { ApiError } from "./api-errors";
+import { loadConfig } from "./config";
+import { createDynamoDBClient } from "./dynamodb";
+
+// The caller supplies the authenticated actor, separately from the request body.
+export async function adjustStock(sku: string, input: StockAdjustmentInput, actor: string): Promise<Movement> {
+  const key = skuSchema.safeParse(sku);
+  if (!key.success) throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
+  const request = stockAdjustmentSchema.safeParse(input);
+  if (!request.success) throw new ApiError(400, "INVALID_MOVEMENT", "Enter valid stock adjustment details.");
+  const username = usernameSchema.parse(actor);
+  const config = loadConfig();
+  const client = createDynamoDBClient();
+
+  try {
+    const result = await client.send(new GetCommand({
+      TableName: config.productsTable,
+      Key: { sku: key.data },
+      ConsistentRead: true
+    }));
+    if (!result.Item) throw new ApiError(404, "PRODUCT_NOT_FOUND", "Product not found.");
+    const product = productSchema.parse(result.Item);
+    if (!product.active) {
+      throw new ApiError(409, "PRODUCT_ARCHIVED", "Restore the product before adjusting stock.");
+    }
+    if (product.version !== request.data.expectedVersion) {
+      throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+    }
+
+    const delta = request.data.type === "receive" ? request.data.quantity : -request.data.quantity;
+    const afterQuantity = product.quantity + delta;
+    if (afterQuantity < 0) {
+      throw new ApiError(409, "INSUFFICIENT_STOCK", "There is not enough stock for this issue.");
+    }
+    if (!Number.isSafeInteger(afterQuantity)) {
+      throw new ApiError(400, "STOCK_LIMIT", "The resulting quantity is too large.");
+    }
+    const nextVersion = product.version + 1;
+    if (!Number.isSafeInteger(nextVersion)) {
+      throw new ApiError(409, "VERSION_LIMIT", "The product version limit has been reached.");
+    }
+    const now = new Date().toISOString();
+    const movement = movementSchema.parse({
+      ...request.data,
+      sku: product.sku,
+      actor: username,
+      createdAt: now,
+      delta,
+      beforeQuantity: product.quantity,
+      afterQuantity
+    });
+
+    await client.send(new TransactWriteCommand({
+      TransactItems: [
+        { Update: {
+          TableName: config.productsTable,
+          Key: { sku: product.sku },
+          UpdateExpression: "SET quantity = :after, #version = :next, updatedAt = :now",
+          ConditionExpression: "#active = :active AND #version = :version AND quantity = :before",
+          ExpressionAttributeNames: { "#active": "active", "#version": "version" },
+          ExpressionAttributeValues: {
+            ":after": afterQuantity, ":next": nextVersion, ":now": now,
+            ":active": true, ":version": product.version, ":before": product.quantity
+          }
+        } },
+        { Put: {
+          TableName: config.movementsTable,
+          Item: movement,
+          ConditionExpression: "attribute_not_exists(sku)"
+        } }
+      ]
+    }));
+    return movement;
+  } catch (error) {
+    if (error instanceof TransactionCanceledException) {
+      if (error.CancellationReasons?.[1]?.Code === "ConditionalCheckFailed") {
+        throw new ApiError(409, "OPERATION_EXISTS", "This stock operation has already been recorded.");
+      }
+      if (error.CancellationReasons?.some(reason => reason.Code === "ConditionalCheckFailed" || reason.Code === "TransactionConflict")) {
+        throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+      }
+    }
+    throw error;
+  } finally {
+    client.destroy();
+  }
+}
