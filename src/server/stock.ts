@@ -1,7 +1,7 @@
 import "server-only";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
-import { movementSchema, stockAdjustmentSchema, type Movement, type StockAdjustmentInput } from "../lib/schemas/movement";
+import { movementSchema, stockAdjustmentSchema, type Movement, type StockAdjustment, type StockAdjustmentInput } from "../lib/schemas/movement";
 import { productSchema, skuSchema } from "../lib/schemas/product";
 import { usernameSchema } from "../lib/schemas/user";
 import { ApiError } from "./api-errors";
@@ -14,26 +14,23 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
   if (!key.success) throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
   const request = stockAdjustmentSchema.safeParse(input);
   if (!request.success) throw new ApiError(400, "INVALID_MOVEMENT", "Enter valid stock adjustment details.");
+  const details = request.data;
   const username = usernameSchema.parse(actor);
   const config = loadConfig();
   const client = createDynamoDBClient();
 
-  try {
-    const existing = await client.send(new GetCommand({
+  async function findMovement() {
+    const result = await client.send(new GetCommand({
       TableName: config.movementsTable,
-      Key: { sku: key.data, operationId: request.data.operationId },
+      Key: { sku: key.data, operationId: details.operationId },
       ConsistentRead: true
     }));
-    if (existing.Item) {
-      const movement = movementSchema.parse(existing.Item);
-      const details = request.data;
-      if (movement.actor !== username || movement.type !== details.type
-          || movement.quantity !== details.quantity || movement.expectedVersion !== details.expectedVersion
-          || movement.reason !== details.reason || movement.notes !== details.notes) {
-        throw new ApiError(409, "OPERATION_MISMATCH", "This operation ID was used for a different request.");
-      }
-      return movement;
-    }
+    return result.Item ? movementSchema.parse(result.Item) : null;
+  }
+
+  try {
+    const existing = await findMovement();
+    if (existing) return matchMovement(existing, details, username);
 
     const result = await client.send(new GetCommand({
       TableName: config.productsTable,
@@ -45,11 +42,11 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
     if (!product.active) {
       throw new ApiError(409, "PRODUCT_ARCHIVED", "Restore the product before adjusting stock.");
     }
-    if (product.version !== request.data.expectedVersion) {
+    if (product.version !== details.expectedVersion) {
       throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
     }
 
-    const delta = request.data.type === "receive" ? request.data.quantity : -request.data.quantity;
+    const delta = details.type === "receive" ? details.quantity : -details.quantity;
     const afterQuantity = product.quantity + delta;
     if (afterQuantity < 0) {
       throw new ApiError(409, "INSUFFICIENT_STOCK", "There is not enough stock for this issue.");
@@ -63,7 +60,7 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
     }
     const now = new Date().toISOString();
     const movement = movementSchema.parse({
-      ...request.data,
+      ...details,
       sku: product.sku,
       actor: username,
       createdAt: now,
@@ -94,6 +91,11 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
     }));
     return movement;
   } catch (error) {
+    if (!(error instanceof ApiError) || error.code === "PRODUCT_CHANGED") {
+      // A failed response can still follow a committed write.
+      const existing = await findMovement().catch(() => null);
+      if (existing) return matchMovement(existing, details, username);
+    }
     if (error instanceof TransactionCanceledException) {
       if (error.CancellationReasons?.[1]?.Code === "ConditionalCheckFailed") {
         throw new ApiError(409, "OPERATION_EXISTS", "This stock operation has already been recorded.");
@@ -106,4 +108,13 @@ export async function adjustStock(sku: string, input: StockAdjustmentInput, acto
   } finally {
     client.destroy();
   }
+}
+
+function matchMovement(movement: Movement, details: StockAdjustment, username: string): Movement {
+  if (movement.actor !== username || movement.type !== details.type
+      || movement.quantity !== details.quantity || movement.expectedVersion !== details.expectedVersion
+      || movement.reason !== details.reason || movement.notes !== details.notes) {
+    throw new ApiError(409, "OPERATION_MISMATCH", "This operation ID was used for a different request.");
+  }
+  return movement;
 }
