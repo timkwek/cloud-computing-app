@@ -1,12 +1,41 @@
 import "server-only";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, TransactWriteCommand } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, QueryCommand, TransactWriteCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
 import { movementSchema, stockAdjustmentSchema, type Movement, type StockAdjustment, type StockAdjustmentInput } from "../lib/schemas/movement";
 import { productSchema, skuSchema } from "../lib/schemas/product";
 import { usernameSchema } from "../lib/schemas/user";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
+
+export async function listStockMovements(sku: string): Promise<Movement[]> {
+  const key = skuSchema.safeParse(sku);
+  if (!key.success) throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
+  const client = createDynamoDBClient();
+  const movements: Movement[] = [];
+  let lastKey: QueryCommandInput["ExclusiveStartKey"];
+
+  try {
+    do {
+      const page = await client.send(new QueryCommand({
+        TableName: loadConfig().movementsTable,
+        KeyConditionExpression: "sku = :sku",
+        ExpressionAttributeValues: { ":sku": key.data },
+        ConsistentRead: true,
+        Limit: 25,
+        ExclusiveStartKey: lastKey
+      }));
+      for (const item of page.Items ?? []) movements.push(movementSchema.parse(item));
+      lastKey = page.LastEvaluatedKey;
+    } while (lastKey);
+
+    return movements.sort((a, b) =>
+      Date.parse(b.createdAt) - Date.parse(a.createdAt) || a.operationId.localeCompare(b.operationId)
+    );
+  } finally {
+    client.destroy();
+  }
+}
 
 // The caller supplies the authenticated actor, separately from the request body.
 export async function adjustStock(sku: string, input: StockAdjustmentInput, actor: string): Promise<Movement> {
