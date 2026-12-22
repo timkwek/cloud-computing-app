@@ -3,11 +3,14 @@
 import { useState, type FormEvent } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { StockAdjustmentForm } from "@/components/stock-adjustment-form";
 import type { Product } from "@/lib/schemas/product";
 
 export function ProductDetails({ product, canUpload }: { product: Product; canUpload: boolean }) {
+  const router = useRouter();
   const [imageKey, setImageKey] = useState(product.imageKey);
   const [imageError, setImageError] = useState(false);
   const [imageAttempt, setImageAttempt] = useState(0);
@@ -61,6 +64,7 @@ export function ProductDetails({ product, canUpload }: { product: Product; canUp
       setImageError(false);
       setMessage("Photo updated for all sizes in this colour.");
       formElement.reset();
+      router.refresh();
     } catch (error) {
       setError(error instanceof TypeError ? "Unable to connect. Please try again."
         : error instanceof Error ? error.message : "Unable to upload the photo. Please try again.");
@@ -113,6 +117,7 @@ export function ProductDetails({ product, canUpload }: { product: Product; canUp
             <p className="mt-3 text-4xl font-semibold tabular-nums">{product.quantity}<span className="ml-2 text-base font-normal text-stone-500">units</span></p>
             <p className="mt-3 text-sm text-stone-600">{status}</p>
           </div>
+          {canUpload && <StockAdjustmentForm product={product} />}
           <dl className="mt-6 divide-y divide-stone-200">
             {details.map(([label, value]) => <div key={label} className="flex justify-between gap-6 py-4 text-sm">
               <dt className="text-stone-500">{label}</dt>
