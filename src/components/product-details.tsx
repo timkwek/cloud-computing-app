@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StockAdjustmentForm } from "@/components/stock-adjustment-form";
+import { StockHistory } from "@/components/stock-history";
 import type { Product } from "@/lib/schemas/product";
 
 export function ProductDetails({ product, canUpload }: { product: Product; canUpload: boolean }) {
@@ -130,6 +131,7 @@ export function ProductDetails({ product, canUpload }: { product: Product; canUp
           </div>}
         </div>
       </div>
+      <StockHistory key={`${product.sku}-${product.version}`} sku={product.sku} />
     </section>
   );
 }
