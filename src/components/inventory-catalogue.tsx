@@ -70,7 +70,8 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
           <h1 className="text-3xl font-semibold tracking-tight">Inventory</h1>
           <p className="mt-3 text-sm text-stone-600">Product variants and stock balances.</p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
+          {canCreate && <Button asChild variant="outline"><Link href="/stocktake">Stocktake</Link></Button>}
           <Button variant="outline" onClick={loadProducts} disabled={loading} aria-label="Refresh inventory">
             <RefreshCw size={16} aria-hidden="true" />
           </Button>
