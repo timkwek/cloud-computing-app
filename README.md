@@ -7,6 +7,7 @@ Inventory management for a fictional apparel retailer, built with Next.js, TypeS
 - Staff sign-in with viewer, stock manager and admin roles.
 - Inventory grouped by design, with a separate SKU and stock balance for each colour and size.
 - Manager-only product creation with SKU suggestions and validation.
+- Stock receipts, issues and physical counts, with per-SKU movement history.
 - Product details with private photos and manager upload controls. JPEG/PNG images up to 2 MiB are shared across sizes of the same design and colour.
 
 ## Run locally
@@ -31,5 +32,6 @@ Inventory management for a fictional apparel retailer, built with Next.js, TypeS
 - `viewer1` and `viewer2` use `SEED_VIEWER_PASSWORD`.
 - `admin` uses `SEED_ADMIN_PASSWORD`.
 - Seeding creates 20 designs with 80 zero-stock SKUs. Reruns preserve existing accounts and products.
+- After seeding, run `npm run db:demo` for synthetic stock and history, including low-stock and out-of-stock examples. Reruns preserve generated movements.
 
 To stop, press Ctrl+C in the app terminal, then run `npm run db:stop`. Database records and local uploads are kept on your machine.
