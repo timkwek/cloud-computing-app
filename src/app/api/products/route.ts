@@ -1,13 +1,18 @@
-import { createProductSchema } from "@/lib/schemas/product";
+import { createProductSchema, productFiltersSchema } from "@/lib/schemas/product";
 import { ApiError, apiErrorResponse } from "@/server/api-errors";
 import { requireUser } from "@/server/auth";
 import { requireCsrf } from "@/server/csrf";
 import { createProduct, listActiveProducts } from "@/server/products";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     await requireUser(["viewer", "manager"]);
-    return Response.json({ products: await listActiveProducts() }, {
+    const query = Object.fromEntries(new URL(request.url).searchParams);
+    const filters = productFiltersSchema.safeParse(query);
+    if (!filters.success) {
+      throw new ApiError(400, "INVALID_FILTERS", "Use a search of up to 120 characters and stock all or low.");
+    }
+    return Response.json({ products: await listActiveProducts(filters.data) }, {
       headers: { "Cache-Control": "no-store" }
     });
   } catch (error) {

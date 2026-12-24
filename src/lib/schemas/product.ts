@@ -5,6 +5,11 @@ export const skuSchema = z.string().trim().toUpperCase().min(1).max(64)
 export const sizeSchema = z.enum(["XS", "S", "M", "L", "XL"]);
 export const stockQuantitySchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
+export const productFiltersSchema = z.strictObject({
+  search: z.string().trim().max(120).default(""),
+  stock: z.enum(["all", "low"]).default("all")
+});
+
 const productFields = {
   sku: skuSchema,
   productCode: skuSchema,
@@ -34,3 +39,4 @@ export type CreateProductInput = z.input<typeof createProductSchema>;
 export type CreateProduct = z.infer<typeof createProductSchema>;
 export type Product = z.infer<typeof productSchema>;
 export type ProductSize = z.infer<typeof sizeSchema>;
+export type ProductFilters = z.infer<typeof productFiltersSchema>;

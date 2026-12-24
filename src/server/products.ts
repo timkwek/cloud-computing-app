@@ -1,7 +1,7 @@
 import "server-only";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
 import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand, type DynamoDBDocumentClient, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
-import { productSchema, skuSchema, type CreateProduct, type Product } from "../lib/schemas/product";
+import { productSchema, skuSchema, type CreateProduct, type Product, type ProductFilters } from "../lib/schemas/product";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
@@ -145,7 +145,7 @@ export async function setProductImage(product: Product, imageKey: string): Promi
   }
 }
 
-export async function listActiveProducts(): Promise<Product[]> {
+export async function listActiveProducts(filters: ProductFilters = { search: "", stock: "all" }): Promise<Product[]> {
   const client = createDynamoDBClient();
   const products: Product[] = [];
   let lastKey: ScanCommandInput["ExclusiveStartKey"];
@@ -169,7 +169,12 @@ export async function listActiveProducts(): Promise<Product[]> {
       lastKey = page.LastEvaluatedKey;
     } while (lastKey);
 
-    return products.sort((a, b) => a.sku.localeCompare(b.sku));
+    const search = filters.search.toLowerCase();
+    return products.filter(product => {
+      const matchesSearch = product.sku.toLowerCase().includes(search) || product.name.toLowerCase().includes(search);
+      const matchesStock = filters.stock !== "low" || product.quantity <= product.lowStockThreshold;
+      return matchesSearch && matchesStock;
+    }).sort((a, b) => a.sku.localeCompare(b.sku));
   } finally {
     client.destroy();
   }
