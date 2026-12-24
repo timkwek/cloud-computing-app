@@ -1,19 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ChevronDown, Plus, RefreshCw, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ProductForm } from "@/components/product-form";
-import type { Product } from "@/lib/schemas/product";
+import type { Product, ProductFilters } from "@/lib/schemas/product";
 
 function stockStatus(product: Product) {
   if (product.quantity === 0) return "Out of stock";
   return product.quantity <= product.lowStockThreshold ? "Low stock" : "In stock";
 }
 
-async function fetchProducts(): Promise<Product[]> {
-  const response = await fetch("/api/products", { cache: "no-store" });
+async function fetchProducts(filters: ProductFilters, signal: AbortSignal): Promise<Product[]> {
+  const query = new URLSearchParams(filters);
+  const response = await fetch(`/api/products?${query}`, { cache: "no-store", signal });
   if (response.status === 401 || response.status === 403) {
     window.location.replace("/");
     return [];
@@ -28,27 +29,38 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
   const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [created, setCreated] = useState<Product | null>(null);
+  const [search, setSearch] = useState("");
+  const [stock, setStock] = useState<ProductFilters["stock"]>("all");
+  const [filters, setFilters] = useState<ProductFilters>({ search: "", stock: "all" });
+  const hasFilters = filters.search !== "" || filters.stock !== "all";
 
-  async function loadProducts() {
+  function loadProducts(nextFilters = filters) {
     setLoading(true);
     setError("");
-    try {
-      setProducts(await fetchProducts());
-    } catch {
-      setError("Unable to load inventory. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+    setFilters({ ...nextFilters });
+  }
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const trimmed = search.trim();
+    setSearch(trimmed);
+    loadProducts({ search: trimmed, stock });
+  }
+
+  function clearFilters() {
+    setSearch("");
+    setStock("all");
+    loadProducts({ search: "", stock: "all" });
   }
 
   useEffect(() => {
-    let active = true;
-    fetchProducts()
-      .then(products => { if (active) setProducts(products); })
-      .catch(() => { if (active) setError("Unable to load inventory. Please try again."); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
+    const controller = new AbortController();
+    fetchProducts(filters, controller.signal)
+      .then(products => { if (!controller.signal.aborted) setProducts(products); })
+      .catch(() => { if (!controller.signal.aborted) setError("Unable to load inventory. Please try again."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [filters]);
 
   const groups = new Map<string, Product[]>();
   for (const product of products) {
@@ -60,7 +72,7 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
   function productCreated(product: Product) {
     setCreated(product);
     setShowForm(false);
-    void loadProducts();
+    loadProducts();
   }
 
   return (
@@ -72,7 +84,7 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
         </div>
         <div className="flex flex-wrap gap-3">
           {canCreate && <Button asChild variant="outline"><Link href="/stocktake">Stocktake</Link></Button>}
-          <Button variant="outline" onClick={loadProducts} disabled={loading} aria-label="Refresh inventory">
+          <Button variant="outline" onClick={() => loadProducts()} disabled={loading} aria-label="Refresh inventory">
             <RefreshCw size={16} aria-hidden="true" />
           </Button>
           {canCreate && <Button disabled={showForm} onClick={() => { setShowForm(true); setCreated(null); }} aria-expanded={showForm}>
@@ -80,19 +92,41 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
           </Button>}
         </div>
       </div>
+      <form onSubmit={applyFilters} aria-label="Inventory filters" className="mt-6 flex flex-wrap items-end gap-4 rounded-xl border border-stone-300 bg-white/60 p-5">
+        <div className="min-w-0 flex-1 basis-60">
+          <label htmlFor="inventory-search" className="text-sm font-medium">Search SKU or name</label>
+          <input id="inventory-search" type="search" maxLength={120} value={search} disabled={loading}
+            onChange={event => setSearch(event.target.value)} placeholder="e.g. Cotton or TEE001"
+            className="mt-2 min-h-11 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base outline-none focus:border-stone-700 focus:ring-2 focus:ring-stone-300" />
+        </div>
+        <div className="min-w-0 flex-1 basis-48">
+          <label htmlFor="inventory-stock" className="text-sm font-medium">Stock</label>
+          <select id="inventory-stock" value={stock} disabled={loading}
+            onChange={event => setStock(event.target.value as ProductFilters["stock"])}
+            className="mt-2 min-h-11 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base outline-none focus:border-stone-700 focus:ring-2 focus:ring-stone-300">
+            <option value="all">All stock</option>
+            <option value="low">Low stock (includes zero)</option>
+          </select>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button type="submit" disabled={loading}>Apply filters</Button>
+          <Button type="button" variant="outline" disabled={loading || (!search && stock === "all" && !hasFilters)} onClick={clearFilters}>Clear filters</Button>
+        </div>
+      </form>
       {showForm && <ProductForm onCreated={productCreated} onCancel={() => setShowForm(false)} />}
       {created && <p role="status" className="mt-6 text-sm text-green-800">Created {created.sku} with zero stock.</p>}
       {loading && <p role="status" className="mt-10 text-sm text-stone-600">Loading inventory…</p>}
       {error && <div className="mt-8 rounded-lg border border-red-200 bg-red-50 p-5">
         <p role="alert" className="text-sm text-red-700">{error}</p>
-        <Button variant="outline" onClick={loadProducts} className="mt-3">Try again</Button>
+        <Button variant="outline" onClick={() => loadProducts()} className="mt-3">Try again</Button>
       </div>}
       {!loading && !error && products.length === 0 && <div className="mt-10 rounded-xl border border-dashed border-stone-300 p-10 text-center">
-        <h2 className="font-medium">No active products</h2>
-        <p className="mt-2 text-sm text-stone-600">{canCreate ? "Add a product variant to start the catalogue." : "Products will appear here when a stock manager adds them."}</p>
+        <h2 className="font-medium">{hasFilters ? "No matching variants" : "No active products"}</h2>
+        <p className="mt-2 text-sm text-stone-600">{hasFilters ? "Try another search or clear the filters."
+          : canCreate ? "Add a product variant to start the catalogue." : "Products will appear here when a stock manager adds them."}</p>
       </div>}
       {!loading && !error && products.length > 0 && <div className="mt-8">
-        <p className="mb-4 text-xs text-stone-500">{products.length} {products.length === 1 ? "variant" : "variants"} across {groups.size} {groups.size === 1 ? "design" : "designs"}</p>
+        <p className="mb-4 text-xs text-stone-500">{products.length} {products.length === 1 ? "variant" : "variants"} across {groups.size} {groups.size === 1 ? "design" : "designs"}{hasFilters && " · Filtered results"}</p>
         <div className="space-y-3">
           {[...groups].map(([code, variants], index) => {
             const first = variants[0];
@@ -105,7 +139,7 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
                     <h2 className="truncate text-sm font-semibold">{first.name}</h2>
                     <p className="mt-1 truncate text-xs text-stone-500"><span className="font-mono">{code}</span> · {variants.length} {variants.length === 1 ? "variant" : "variants"}</p>
                   </div>
-                  <span className="shrink-0 text-sm tabular-nums">{units} units</span>
+                  <span className="shrink-0 text-sm tabular-nums">{units} units{hasFilters && " shown"}</span>
                   <ChevronDown size={16} className="shrink-0 text-stone-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
                 </summary>
                 <div className="hidden overflow-x-auto border-t border-stone-200 lg:block">
