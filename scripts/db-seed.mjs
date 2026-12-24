@@ -1,5 +1,6 @@
 import { DescribeTableCommand } from "@aws-sdk/client-dynamodb";
 import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { demoProducts } from "./data/demo-catalogue.mjs";
 import { localDatabase } from "./lib/local-database.mjs";
 import { hashPassword } from "../src/server/passwords.ts";
 import { userSchema } from "../src/lib/schemas/user.ts";
@@ -11,21 +12,6 @@ const accounts = [
   { username: "viewer1", role: "viewer", passwordSetting: "SEED_VIEWER_PASSWORD" },
   { username: "viewer2", role: "viewer", passwordSetting: "SEED_VIEWER_PASSWORD" },
   { username: "admin", role: "admin", passwordSetting: "SEED_ADMIN_PASSWORD" }
-];
-
-const designs = [
-  {
-    productCode: "TEE001", name: "Cotton Crew Neck Tee", category: "T-Shirts",
-    colour: "Black", colourCode: "BLK", sizes: ["S", "M"], retailPriceSen: 4990
-  },
-  {
-    productCode: "LIN001", name: "Linen Blend Shirt", category: "Shirts",
-    colour: "Sand", colourCode: "SND", sizes: ["M", "L"], retailPriceSen: 9990
-  },
-  {
-    productCode: "CHN001", name: "Relaxed Chinos", category: "Trousers",
-    colour: "Navy", colourCode: "NVY", sizes: ["L", "XL"], retailPriceSen: 12990
-  }
 ];
 
 async function insertIfMissing(document, table, key, item) {
@@ -50,6 +36,12 @@ try {
   const { config } = database;
   const document = DynamoDBDocumentClient.from(client);
 
+  const products = demoProducts().map(product => productSchema.parse(product));
+  const skus = new Set(products.map(product => product.sku));
+  if (products.length > 100 || skus.size !== products.length) {
+    throw new Error("Demo catalogue must have unique SKUs and at most 100 variants.");
+  }
+
   for (const account of accounts) {
     if (!process.env[account.passwordSetting]) {
       throw new Error(`Set ${account.passwordSetting} in .env.local before seeding.`);
@@ -72,27 +64,8 @@ try {
     await insertIfMissing(document, config.usersTable, "username", user);
   }
 
-  const now = new Date().toISOString();
-  for (const design of designs) {
-    for (const size of design.sizes) {
-      const product = productSchema.parse({
-        sku: `${design.productCode}-${design.colourCode}-${size}`,
-        productCode: design.productCode,
-        name: design.name,
-        category: design.category,
-        department: "Unisex",
-        colour: design.colour,
-        size,
-        retailPriceSen: design.retailPriceSen,
-        quantity: 0,
-        lowStockThreshold: 5,
-        active: true,
-        version: 1,
-        createdAt: now,
-        updatedAt: now
-      });
-      await insertIfMissing(document, config.productsTable, "sku", product);
-    }
+  for (const product of products) {
+    await insertIfMissing(document, config.productsTable, "sku", product);
   }
   console.log("Local seed complete.");
 } catch (error) {

@@ -30,6 +30,6 @@ Inventory management for a fictional apparel retailer, built with Next.js, TypeS
 - `manager1` and `manager2` use `SEED_MANAGER_PASSWORD`.
 - `viewer1` and `viewer2` use `SEED_VIEWER_PASSWORD`.
 - `admin` uses `SEED_ADMIN_PASSWORD`.
-- Seeding creates six zero-stock SKUs. Reruns preserve existing accounts and products.
+- Seeding creates 20 designs with 80 zero-stock SKUs. Reruns preserve existing accounts and products.
 
 To stop, press Ctrl+C in the app terminal, then run `npm run db:stop`. Database records and local uploads are kept on your machine.
