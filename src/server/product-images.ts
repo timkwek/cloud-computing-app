@@ -3,6 +3,8 @@ import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createLocalImageStorage, createS3ImageStorage, type ImageStorage, type StoredImage } from "./image-storage";
 import { getProduct, setProductImage } from "./products";
+import { createDynamoDBClient } from "./dynamodb";
+import { imageIsReferenced } from "./product-variants";
 import type { Product } from "../lib/schemas/product";
 
 let s3Storage: ImageStorage | undefined;
@@ -36,14 +38,21 @@ export async function uploadProductImage(product: Product, data: Buffer): Promis
     return image;
   } catch (error) {
     // A lost database response does not prove that the write failed.
-    let current;
+    let inUse = false;
     try {
-      current = await getProduct(product.sku);
+      const current = await getProduct(product.sku);
+      if (current?.imageKey === image.key) return image;
+      const client = createDynamoDBClient();
+      try {
+        inUse = await imageIsReferenced(client, loadConfig().productsTable, image.key);
+      } finally {
+        client.destroy();
+      }
     } catch {
       logUnusedImage(image);
       throw error;
     }
-    if (current?.imageKey === image.key) return image;
+    if (inUse) throw error;
     try {
       await storage.remove(image);
     } catch {

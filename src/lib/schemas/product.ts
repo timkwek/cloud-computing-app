@@ -36,6 +36,9 @@ export const productSchema = z.strictObject({
 });
 
 export const updateProductSchema = z.strictObject({
+  productCode: productFields.productCode.optional(),
+  colour: productFields.colour.optional(),
+  size: productFields.size.optional(),
   expectedVersion: productSchema.shape.version,
   name: productFields.name.optional(),
   description: productFields.description.unwrap().optional(),

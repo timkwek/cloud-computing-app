@@ -1,32 +1,11 @@
 import "server-only";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
+import { GetCommand, ScanCommand, TransactWriteCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
 import { productSchema, skuSchema, updateProductSchema, type CreateProduct, type Product, type ProductFilters, type UpdateProduct } from "../lib/schemas/product";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
-
-async function getImageGroup(client: DynamoDBDocumentClient, product: Pick<Product, "productCode" | "colour">) {
-  const variants: Product[] = [];
-  let lastKey: ScanCommandInput["ExclusiveStartKey"];
-  do {
-    const page = await client.send(new ScanCommand({
-      TableName: loadConfig().productsTable,
-      FilterExpression: "productCode = :code",
-      ExpressionAttributeValues: { ":code": product.productCode },
-      ConsistentRead: true,
-      ExclusiveStartKey: lastKey
-    }));
-    for (const item of page.Items ?? []) {
-      const variant = productSchema.parse(item);
-      if (variant.colour.trim().toLowerCase() === product.colour.trim().toLowerCase()) {
-        variants.push(variant);
-      }
-    }
-    lastKey = page.LastEvaluatedKey;
-  } while (lastKey);
-  return variants.sort((a, b) => a.sku.localeCompare(b.sku));
-}
+import { catalogueGuard, checkVariant, getImageGroup, insertProduct } from "./product-variants";
 
 export async function getProduct(sku: string): Promise<Product | null> {
   const key = skuSchema.safeParse(sku);
@@ -57,6 +36,7 @@ export async function updateProduct(sku: string, input: UpdateProduct): Promise<
   const table = loadConfig().productsTable;
 
   try {
+    const guard = await catalogueGuard(client, table);
     const current = await client.send(new GetCommand({
       TableName: table, Key: { sku: key.data }, ConsistentRead: true
     }));
@@ -69,34 +49,35 @@ export async function updateProduct(sku: string, input: UpdateProduct): Promise<
       throw new ApiError(409, "VERSION_LIMIT", "The product version limit has been reached.");
     }
 
-    const updates = ["#version = :next", "updatedAt = :now"];
-    const removals: string[] = [];
-    const names: Record<string, string> = { "#version": "version" };
-    const values: Record<string, string | number> = {
-      ":version": expectedVersion, ":next": expectedVersion + 1, ":now": new Date().toISOString()
-    };
+    const fields: Record<string, unknown> = { ...product };
     for (const [field, value] of Object.entries(changes)) {
-      if (value === undefined) continue;
-      names[`#${field}`] = field;
-      if (value === null) {
-        removals.push(`#${field}`);
-      } else {
-        updates.push(`#${field} = :${field}`);
-        values[`:${field}`] = value;
-      }
+      if (value !== undefined) fields[field] = value;
     }
-    const result = await client.send(new UpdateCommand({
-      TableName: table,
-      Key: { sku: key.data },
-      UpdateExpression: `SET ${updates.join(", ")}${removals.length ? ` REMOVE ${removals.join(", ")}` : ""}`,
-      ConditionExpression: "#version = :version",
-      ExpressionAttributeNames: names,
-      ExpressionAttributeValues: values,
-      ReturnValues: "ALL_NEW"
-    }));
-    return productSchema.parse(result.Attributes);
+    if (fields.retailPriceSen === null) delete fields.retailPriceSen;
+    const updated = productSchema.parse({
+      ...fields, version: expectedVersion + 1, updatedAt: new Date().toISOString()
+    });
+    const variants = await getImageGroup(client, table, updated);
+    checkVariant(variants, updated);
+    const groupChanged = updated.productCode !== product.productCode
+      || updated.colour.toLowerCase() !== product.colour.toLowerCase();
+    if (groupChanged) {
+      const imageKey = variants.find(variant => variant.sku !== product.sku && variant.imageKey)?.imageKey;
+      if (imageKey) updated.imageKey = imageKey;
+      else delete updated.imageKey;
+    }
+    await client.send(new TransactWriteCommand({ TransactItems: [
+      { Put: {
+        TableName: table, Item: updated, ConditionExpression: "#version = :version",
+        ExpressionAttributeNames: { "#version": "version" },
+        ExpressionAttributeValues: { ":version": expectedVersion }
+      } },
+      guard
+    ] }));
+    return updated;
   } catch (error) {
-    if (error instanceof Error && error.name === "ConditionalCheckFailedException") {
+    if (error instanceof TransactionCanceledException
+        && error.CancellationReasons?.some(reason => reason.Code === "ConditionalCheckFailed" || reason.Code === "TransactionConflict")) {
       throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
     }
     throw error;
@@ -118,38 +99,7 @@ export async function createProduct(input: CreateProduct): Promise<Product> {
   const client = createDynamoDBClient();
 
   try {
-    const variants = await getImageGroup(client, product);
-    if (variants.some(variant => variant.sku === product.sku)) {
-      throw new ApiError(409, "SKU_EXISTS", "A product with this SKU already exists.");
-    }
-    const sharedImage = variants.find(variant => variant.imageKey)?.imageKey;
-    if (sharedImage) product.imageKey = sharedImage;
-    const put = {
-      TableName: loadConfig().productsTable,
-      Item: product,
-      ConditionExpression: "attribute_not_exists(sku)"
-    };
-    if (variants.length === 0) {
-      await client.send(new PutCommand(put));
-    } else {
-      const first = variants[0];
-      await client.send(new TransactWriteCommand({
-        TransactItems: [
-          { Put: put },
-          { Update: {
-            TableName: loadConfig().productsTable,
-            Key: { sku: first.sku },
-            UpdateExpression: "SET #version = :next, updatedAt = :now",
-            ConditionExpression: "#version = :version",
-            ExpressionAttributeNames: { "#version": "version" },
-            ExpressionAttributeValues: {
-              ":version": first.version, ":next": first.version + 1, ":now": now
-            }
-          } }
-        ]
-      }));
-    }
-    return product;
+    return await insertProduct(client, loadConfig().productsTable, product);
   } catch (error) {
     if (error instanceof TransactionCanceledException) {
       if (error.CancellationReasons?.[0]?.Code === "ConditionalCheckFailed") {
@@ -158,9 +108,6 @@ export async function createProduct(input: CreateProduct): Promise<Product> {
       if (error.CancellationReasons?.some(reason => reason.Code === "ConditionalCheckFailed" || reason.Code === "TransactionConflict")) {
         throw new ApiError(409, "PRODUCT_CHANGED", "Product variants changed. Refresh and try again.");
       }
-    }
-    if (error instanceof Error && error.name === "ConditionalCheckFailedException") {
-      throw new ApiError(409, "SKU_EXISTS", "A product with this SKU already exists.");
     }
     throw error;
   } finally {
@@ -171,14 +118,16 @@ export async function createProduct(input: CreateProduct): Promise<Product> {
 export async function setProductImage(product: Product, imageKey: string): Promise<void> {
   const client = createDynamoDBClient();
   try {
-    const variants = await getImageGroup(client, product);
+    const table = loadConfig().productsTable;
+    const guard = await catalogueGuard(client, table);
+    const variants = await getImageGroup(client, table, product);
     const current = variants.find(variant => variant.sku === product.sku);
     if (!current?.active || current.version !== product.version) {
       throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
     }
     const now = new Date().toISOString();
     await client.send(new TransactWriteCommand({
-      TransactItems: variants.map(variant => ({
+      TransactItems: [...variants.map(variant => ({
         Update: {
           TableName: loadConfig().productsTable,
           Key: { sku: variant.sku },
@@ -189,7 +138,7 @@ export async function setProductImage(product: Product, imageKey: string): Promi
             ":image": imageKey, ":version": variant.version, ":next": variant.version + 1, ":now": now
           }
         }
-      }))
+      })), guard]
     }));
   } catch (error) {
     if (error instanceof TransactionCanceledException) {

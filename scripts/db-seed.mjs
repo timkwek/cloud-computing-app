@@ -1,9 +1,10 @@
 import { DescribeTableCommand } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, PutCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, PutCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 import { demoProducts } from "./data/demo-catalogue.mjs";
 import { localDatabase } from "./lib/local-database.mjs";
 import { hashPassword } from "../src/server/passwords.ts";
 import { userSchema } from "../src/lib/schemas/user.ts";
+import { insertProduct } from "../src/server/product-variants.ts";
 import { productSchema } from "../src/lib/schemas/product.ts";
 
 const accounts = [
@@ -65,7 +66,15 @@ try {
   }
 
   for (const product of products) {
-    await insertIfMissing(document, config.productsTable, "sku", product);
+    const existing = await document.send(new GetCommand({
+      TableName: config.productsTable, Key: { sku: product.sku }, ConsistentRead: true
+    }));
+    if (existing.Item) {
+      console.log(`Skipped ${product.sku} (already exists)`);
+      continue;
+    }
+    await insertProduct(document, config.productsTable, product);
+    console.log(`Created ${product.sku}`);
   }
   console.log("Local seed complete.");
 } catch (error) {
