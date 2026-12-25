@@ -35,8 +35,21 @@ export const productSchema = z.strictObject({
   updatedAt: z.iso.datetime()
 });
 
+export const updateProductSchema = z.strictObject({
+  expectedVersion: productSchema.shape.version,
+  name: productFields.name.optional(),
+  description: productFields.description.unwrap().optional(),
+  category: productFields.category.optional(),
+  department: productFields.department.optional(),
+  lowStockThreshold: stockQuantitySchema.optional(),
+  retailPriceSen: stockQuantitySchema.nullable().optional()
+}).refine(input => Object.values(input).filter(value => value !== undefined).length > 1, {
+  message: "Provide at least one field to update."
+});
+
 export type CreateProductInput = z.input<typeof createProductSchema>;
 export type CreateProduct = z.infer<typeof createProductSchema>;
 export type Product = z.infer<typeof productSchema>;
 export type ProductSize = z.infer<typeof sizeSchema>;
 export type ProductFilters = z.infer<typeof productFiltersSchema>;
+export type UpdateProduct = z.infer<typeof updateProductSchema>;

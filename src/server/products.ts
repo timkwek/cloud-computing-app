@@ -1,7 +1,7 @@
 import "server-only";
 import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand, type DynamoDBDocumentClient, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
-import { productSchema, skuSchema, type CreateProduct, type Product, type ProductFilters } from "../lib/schemas/product";
+import { GetCommand, PutCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type DynamoDBDocumentClient, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
+import { productSchema, skuSchema, updateProductSchema, type CreateProduct, type Product, type ProductFilters, type UpdateProduct } from "../lib/schemas/product";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
@@ -42,6 +42,64 @@ export async function getProduct(sku: string): Promise<Product | null> {
       ConsistentRead: true
     }));
     return result.Item ? productSchema.parse(result.Item) : null;
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function updateProduct(sku: string, input: UpdateProduct): Promise<Product> {
+  const key = skuSchema.safeParse(sku);
+  if (!key.success) throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
+  const request = updateProductSchema.safeParse(input);
+  if (!request.success) throw new ApiError(400, "INVALID_PRODUCT", "Enter valid product details.");
+  const { expectedVersion, ...changes } = request.data;
+  const client = createDynamoDBClient();
+  const table = loadConfig().productsTable;
+
+  try {
+    const current = await client.send(new GetCommand({
+      TableName: table, Key: { sku: key.data }, ConsistentRead: true
+    }));
+    if (!current.Item) throw new ApiError(404, "PRODUCT_NOT_FOUND", "Product not found.");
+    const product = productSchema.parse(current.Item);
+    if (product.version !== expectedVersion) {
+      throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+    }
+    if (!Number.isSafeInteger(expectedVersion + 1)) {
+      throw new ApiError(409, "VERSION_LIMIT", "The product version limit has been reached.");
+    }
+
+    const updates = ["#version = :next", "updatedAt = :now"];
+    const removals: string[] = [];
+    const names: Record<string, string> = { "#version": "version" };
+    const values: Record<string, string | number> = {
+      ":version": expectedVersion, ":next": expectedVersion + 1, ":now": new Date().toISOString()
+    };
+    for (const [field, value] of Object.entries(changes)) {
+      if (value === undefined) continue;
+      names[`#${field}`] = field;
+      if (value === null) {
+        removals.push(`#${field}`);
+      } else {
+        updates.push(`#${field} = :${field}`);
+        values[`:${field}`] = value;
+      }
+    }
+    const result = await client.send(new UpdateCommand({
+      TableName: table,
+      Key: { sku: key.data },
+      UpdateExpression: `SET ${updates.join(", ")}${removals.length ? ` REMOVE ${removals.join(", ")}` : ""}`,
+      ConditionExpression: "#version = :version",
+      ExpressionAttributeNames: names,
+      ExpressionAttributeValues: values,
+      ReturnValues: "ALL_NEW"
+    }));
+    return productSchema.parse(result.Attributes);
+  } catch (error) {
+    if (error instanceof Error && error.name === "ConditionalCheckFailedException") {
+      throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+    }
+    throw error;
   } finally {
     client.destroy();
   }
