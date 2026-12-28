@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { StockAdjustmentForm } from "@/components/stock-adjustment-form";
 import { StockHistory } from "@/components/stock-history";
 import { ProductEditForm } from "@/components/product-edit-form";
+import { ProductStatusControls } from "@/components/product-status-controls";
 import type { Product } from "@/lib/schemas/product";
 
 export function ProductDetails({ product, canManage }: { product: Product; canManage: boolean }) {
@@ -138,6 +139,7 @@ export function ProductDetails({ product, canManage }: { product: Product; canMa
             <p className="mt-3 text-sm text-stone-600">{status}</p>
           </div>
           {canUpload && <StockAdjustmentForm product={product} />}
+          {canManage && <ProductStatusControls product={product} disabled={showEditor || pending} />}
           <dl className="mt-6 divide-y divide-stone-200">
             {details.map(([label, value]) => <div key={label} className="flex justify-between gap-6 py-4 text-sm">
               <dt className="text-stone-500">{label}</dt>

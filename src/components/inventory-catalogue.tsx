@@ -8,6 +8,7 @@ import { ProductForm } from "@/components/product-form";
 import type { Product, ProductFilters } from "@/lib/schemas/product";
 
 function stockStatus(product: Product) {
+  if (!product.active) return "Archived";
   if (product.quantity === 0) return "Out of stock";
   return product.quantity <= product.lowStockThreshold ? "Low stock" : "In stock";
 }
@@ -31,6 +32,7 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
   const [created, setCreated] = useState<Product | null>(null);
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<ProductFilters["stock"]>("all");
+  const [status, setStatus] = useState<"active" | "archived">("active");
   const [filters, setFilters] = useState<ProductFilters>({ search: "", stock: "all" });
   const hasFilters = filters.search !== "" || filters.stock !== "all";
 
@@ -44,12 +46,13 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
     event.preventDefault();
     const trimmed = search.trim();
     setSearch(trimmed);
-    loadProducts({ search: trimmed, stock });
+    loadProducts({ search: trimmed, stock, status });
   }
 
   function clearFilters() {
     setSearch("");
     setStock("all");
+    setStatus("active");
     loadProducts({ search: "", stock: "all" });
   }
 
@@ -108,9 +111,18 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
             <option value="low">Low stock (includes zero)</option>
           </select>
         </div>
+        <div className="min-w-0 flex-1 basis-40">
+          <label htmlFor="inventory-status" className="text-sm font-medium">Products</label>
+          <select id="inventory-status" value={status} disabled={loading}
+            onChange={event => setStatus(event.target.value as "active" | "archived")}
+            className="mt-2 min-h-11 w-full rounded-md border border-stone-300 bg-white px-3 py-2 text-base outline-none focus:border-stone-700 focus:ring-2 focus:ring-stone-300">
+            <option value="active">Active</option>
+            <option value="archived">Archived</option>
+          </select>
+        </div>
         <div className="flex flex-wrap gap-3">
           <Button type="submit" disabled={loading}>Apply filters</Button>
-          <Button type="button" variant="outline" disabled={loading || (!search && stock === "all" && !hasFilters)} onClick={clearFilters}>Clear filters</Button>
+          <Button type="button" variant="outline" disabled={loading || (!search && stock === "all" && status === "active" && filters.status !== "archived" && !hasFilters)} onClick={clearFilters}>Clear filters</Button>
         </div>
       </form>
       {showForm && <ProductForm onCreated={productCreated} onCancel={() => setShowForm(false)} />}
@@ -121,12 +133,13 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
         <Button variant="outline" onClick={() => loadProducts()} className="mt-3">Try again</Button>
       </div>}
       {!loading && !error && products.length === 0 && <div className="mt-10 rounded-xl border border-dashed border-stone-300 p-10 text-center">
-        <h2 className="font-medium">{hasFilters ? "No matching variants" : "No active products"}</h2>
+        <h2 className="font-medium">{hasFilters ? "No matching variants" : filters.status === "archived" ? "No archived products" : "No active products"}</h2>
         <p className="mt-2 text-sm text-stone-600">{hasFilters ? "Try another search or clear the filters."
-          : canCreate ? "Add a product variant to start the catalogue." : "Products will appear here when a stock manager adds them."}</p>
+          : filters.status === "archived" ? "Archived products will appear here."
+            : canCreate ? "Add a product variant to start the catalogue." : "Products will appear here when a stock manager adds them."}</p>
       </div>}
       {!loading && !error && products.length > 0 && <div className="mt-8">
-        <p className="mb-4 text-xs text-stone-500">{products.length} {products.length === 1 ? "variant" : "variants"} across {groups.size} {groups.size === 1 ? "design" : "designs"}{hasFilters && " · Filtered results"}</p>
+        <p className="mb-4 text-xs text-stone-500">{products.length} {products.length === 1 ? "variant" : "variants"} across {groups.size} {groups.size === 1 ? "design" : "designs"}{filters.status === "archived" && " · Archived"}{hasFilters && " · Filtered results"}</p>
         <div className="space-y-3">
           {[...groups].map(([code, variants], index) => {
             const first = variants[0];
