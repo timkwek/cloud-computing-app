@@ -1,7 +1,7 @@
 import "server-only";
-import { TransactionCanceledException } from "@aws-sdk/client-dynamodb";
-import { GetCommand, ScanCommand, TransactWriteCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
-import { productSchema, skuSchema, updateProductSchema, type CreateProduct, type Product, type ProductFilters, type UpdateProduct } from "../lib/schemas/product";
+import { ConditionalCheckFailedException, TransactionCanceledException } from "@aws-sdk/client-dynamodb";
+import { GetCommand, ScanCommand, TransactWriteCommand, UpdateCommand, type ScanCommandInput } from "@aws-sdk/lib-dynamodb";
+import { productSchema, productStatusSchema, skuSchema, updateProductSchema, type CreateProduct, type Product, type ProductFilters, type ProductStatus, type UpdateProduct } from "../lib/schemas/product";
 import { ApiError } from "./api-errors";
 import { loadConfig } from "./config";
 import { createDynamoDBClient } from "./dynamodb";
@@ -152,7 +152,54 @@ export async function setProductImage(product: Product, imageKey: string): Promi
   }
 }
 
-export async function listActiveProducts(filters: ProductFilters = { search: "", stock: "all" }): Promise<Product[]> {
+export async function setProductStatus(sku: string, input: ProductStatus): Promise<Product> {
+  const key = skuSchema.safeParse(sku);
+  if (!key.success) throw new ApiError(400, "INVALID_SKU", "Enter a valid SKU.");
+  const request = productStatusSchema.safeParse(input);
+  if (!request.success) throw new ApiError(400, "INVALID_STATUS", "Provide a status and current product version.");
+  const { active, expectedVersion } = request.data;
+  const client = createDynamoDBClient();
+  const table = loadConfig().productsTable;
+
+  try {
+    const current = await client.send(new GetCommand({
+      TableName: table, Key: { sku: key.data }, ConsistentRead: true
+    }));
+    if (!current.Item) throw new ApiError(404, "PRODUCT_NOT_FOUND", "Product not found.");
+    const product = productSchema.parse(current.Item);
+    if (product.version !== expectedVersion || product.active === active) {
+      throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+    }
+    if (!active && product.quantity !== 0) {
+      throw new ApiError(409, "STOCK_REMAINING", "Only products with zero stock can be archived.");
+    }
+    if (!Number.isSafeInteger(expectedVersion + 1)) {
+      throw new ApiError(409, "VERSION_LIMIT", "The product version limit has been reached.");
+    }
+    const result = await client.send(new UpdateCommand({
+      TableName: table, Key: { sku: key.data },
+      UpdateExpression: "SET #active = :active, #version = :next, updatedAt = :now",
+      ConditionExpression: "#active = :before AND #version = :version" + (!active ? " AND quantity = :zero" : ""),
+      ExpressionAttributeNames: { "#active": "active", "#version": "version" },
+      ExpressionAttributeValues: {
+        ":active": active, ":before": !active, ":version": expectedVersion,
+        ":next": expectedVersion + 1, ":now": new Date().toISOString(),
+        ...(!active ? { ":zero": 0 } : {})
+      },
+      ReturnValues: "ALL_NEW"
+    }));
+    return productSchema.parse(result.Attributes);
+  } catch (error) {
+    if (error instanceof ConditionalCheckFailedException) {
+      throw new ApiError(409, "PRODUCT_CHANGED", "The product changed. Refresh and try again.");
+    }
+    throw error;
+  } finally {
+    client.destroy();
+  }
+}
+
+export async function listProducts(filters: ProductFilters = { search: "", stock: "all" }): Promise<Product[]> {
   const client = createDynamoDBClient();
   const products: Product[] = [];
   let lastKey: ScanCommandInput["ExclusiveStartKey"];
@@ -164,7 +211,7 @@ export async function listActiveProducts(filters: ProductFilters = { search: "",
         TableName: tableName,
         FilterExpression: "#active = :active",
         ExpressionAttributeNames: { "#active": "active" },
-        ExpressionAttributeValues: { ":active": true },
+        ExpressionAttributeValues: { ":active": filters.status !== "archived" },
         ConsistentRead: true,
         Limit: 25,
         ExclusiveStartKey: lastKey

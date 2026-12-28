@@ -2,7 +2,7 @@ import { createProductSchema, productFiltersSchema } from "@/lib/schemas/product
 import { ApiError, apiErrorResponse } from "@/server/api-errors";
 import { requireUser } from "@/server/auth";
 import { requireCsrf } from "@/server/csrf";
-import { createProduct, listActiveProducts } from "@/server/products";
+import { createProduct, listProducts } from "@/server/products";
 
 export async function GET(request: Request) {
   try {
@@ -10,9 +10,9 @@ export async function GET(request: Request) {
     const query = Object.fromEntries(new URL(request.url).searchParams);
     const filters = productFiltersSchema.safeParse(query);
     if (!filters.success) {
-      throw new ApiError(400, "INVALID_FILTERS", "Use a search of up to 120 characters and stock all or low.");
+      throw new ApiError(400, "INVALID_FILTERS", "Use a search of up to 120 characters, stock all or low, and status active or archived.");
     }
-    return Response.json({ products: await listActiveProducts(filters.data) }, {
+    return Response.json({ products: await listProducts(filters.data) }, {
       headers: { "Cache-Control": "no-store" }
     });
   } catch (error) {

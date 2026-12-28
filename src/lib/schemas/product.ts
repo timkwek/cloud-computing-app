@@ -7,7 +7,8 @@ export const stockQuantitySchema = z.number().int().nonnegative().max(Number.MAX
 
 export const productFiltersSchema = z.strictObject({
   search: z.string().trim().max(120).default(""),
-  stock: z.enum(["all", "low"]).default("all")
+  stock: z.enum(["all", "low"]).default("all"),
+  status: z.enum(["active", "archived"]).optional()
 });
 
 const productFields = {
@@ -50,9 +51,15 @@ export const updateProductSchema = z.strictObject({
   message: "Provide at least one field to update."
 });
 
+export const productStatusSchema = z.strictObject({
+  active: z.boolean(),
+  expectedVersion: productSchema.shape.version
+});
+
 export type CreateProductInput = z.input<typeof createProductSchema>;
 export type CreateProduct = z.infer<typeof createProductSchema>;
 export type Product = z.infer<typeof productSchema>;
 export type ProductSize = z.infer<typeof sizeSchema>;
 export type ProductFilters = z.infer<typeof productFiltersSchema>;
 export type UpdateProduct = z.infer<typeof updateProductSchema>;
+export type ProductStatus = z.infer<typeof productStatusSchema>;
