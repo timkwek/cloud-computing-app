@@ -17,7 +17,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
 
   return (
     <Workspace user={user}>
-      <ProductDetails key={product.sku} product={product} canUpload={user.role === "manager" && product.active} />
+      <ProductDetails key={product.sku} product={product} canManage={user.role === "manager"} />
     </Workspace>
   );
 }

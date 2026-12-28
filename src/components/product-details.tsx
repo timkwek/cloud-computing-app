@@ -8,10 +8,14 @@ import { ArrowLeft, Shirt } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { StockAdjustmentForm } from "@/components/stock-adjustment-form";
 import { StockHistory } from "@/components/stock-history";
+import { ProductEditForm } from "@/components/product-edit-form";
 import type { Product } from "@/lib/schemas/product";
 
-export function ProductDetails({ product, canUpload }: { product: Product; canUpload: boolean }) {
+export function ProductDetails({ product, canManage }: { product: Product; canManage: boolean }) {
   const router = useRouter();
+  const canUpload = canManage && product.active;
+  const [showEditor, setShowEditor] = useState(false);
+  const [edited, setEdited] = useState(false);
   const [imageKey, setImageKey] = useState(product.imageKey);
   const [imageError, setImageError] = useState(false);
   const [imageAttempt, setImageAttempt] = useState(0);
@@ -80,9 +84,24 @@ export function ProductDetails({ product, canUpload }: { product: Product; canUp
         <ArrowLeft size={16} aria-hidden="true" />Back to inventory
       </Link>
       <header className="mb-8 mt-6">
-        <h1 className="break-words text-3xl font-semibold tracking-tight">{product.name}</h1>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <h1 className="min-w-0 break-words text-3xl font-semibold tracking-tight">{product.name}</h1>
+          {canManage && <Button variant="outline" disabled={showEditor} aria-expanded={showEditor} aria-controls="product-editor" onClick={() => {
+            setEdited(false);
+            setShowEditor(true);
+          }}>Edit product</Button>}
+        </div>
         <p className="mt-3 break-all font-mono text-sm text-stone-500">{product.sku}</p>
+        {edited && <p role="status" className="mt-3 text-sm text-green-800">Product updated.</p>}
       </header>
+      {showEditor && <ProductEditForm product={product} onCancel={() => setShowEditor(false)} onSaved={updated => {
+        setImageKey(updated.imageKey);
+        setImageError(false);
+        setImageAttempt(attempt => attempt + 1);
+        setShowEditor(false);
+        setEdited(true);
+        router.refresh();
+      }} />}
       <div className="grid gap-8 lg:grid-cols-2">
         <div>
           <div className="flex min-h-72 items-center justify-center overflow-hidden rounded-xl border border-stone-300 bg-white/60">
