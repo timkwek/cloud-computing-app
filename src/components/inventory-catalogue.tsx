@@ -146,14 +146,14 @@ export function InventoryCatalogue({ canCreate }: { canCreate: boolean }) {
             const units = variants.reduce((total, product) => total + product.quantity, 0);
             return (
               <details key={code} open={created?.productCode === code || index === 0} className="group rounded-xl border border-stone-300 bg-white/60">
-                <summary className="flex cursor-pointer list-none items-center gap-4 rounded-xl p-4 outline-offset-4 focus-visible:outline-2 md:p-5">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-500"><Shirt size={22} strokeWidth={1.5} aria-hidden="true" /></span>
+                <summary className="grid cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-xl p-4 outline-offset-4 focus-visible:outline-2 sm:flex sm:gap-4 md:p-5">
+                  <span className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-stone-500 sm:flex"><Shirt size={22} strokeWidth={1.5} aria-hidden="true" /></span>
                   <div className="min-w-0 flex-1">
-                    <h2 className="truncate text-sm font-semibold">{first.name}</h2>
-                    <p className="mt-1 truncate text-xs text-stone-500"><span className="font-mono">{code}</span> · {variants.length} {variants.length === 1 ? "variant" : "variants"}</p>
+                    <h2 className="break-words text-sm font-semibold">{first.name}</h2>
+                    <p className="mt-1 break-words text-xs text-stone-500"><span className="font-mono">{code}</span> · {variants.length} {variants.length === 1 ? "variant" : "variants"}</p>
                   </div>
-                  <span className="shrink-0 text-sm tabular-nums">{units} units{hasFilters && " shown"}</span>
-                  <ChevronDown size={16} className="shrink-0 text-stone-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+                  <span className="col-start-1 row-start-2 shrink-0 text-sm tabular-nums">{units} units{hasFilters && " shown"}</span>
+                  <ChevronDown size={16} className="col-start-2 row-span-2 row-start-1 shrink-0 text-stone-500 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
                 </summary>
                 <div className="hidden overflow-x-auto border-t border-stone-200 lg:block">
                   <table className="w-full text-left text-sm">
