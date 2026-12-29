@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { Workspace } from "@/components/workspace";
+import { StaffManagement } from "@/components/staff-management";
 import { getCurrentUser } from "@/server/auth";
 
 export default async function Admin() {
@@ -9,8 +10,7 @@ export default async function Admin() {
 
   return (
     <Workspace user={user}>
-      <h1 className="text-3xl font-semibold tracking-tight">Administration</h1>
-      <p className="mt-3 text-sm text-stone-600">Staff accounts and application access.</p>
+      <StaffManagement />
     </Workspace>
   );
 }
